@@ -1,0 +1,18 @@
+openapi: 3.0.3
+info: {title: Samples 3.0, version: 1}
+paths: {}
+components:
+  schemas:
+    Customer:
+      type: object
+      properties:
+        id: {type: integer}
+    Numbers:
+      type: object
+      properties:
+        open: {type: integer, minimum: 0, exclusiveMinimum: true}
+        below: {type: number, maximum: 10, exclusiveMaximum: true, minimum: 9}
+        note: {type: string, nullable: true}
+        customer:
+          $ref: '#/components/schemas/Customer'
+          example: {id: 99}

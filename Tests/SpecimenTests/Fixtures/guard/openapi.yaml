@@ -1,0 +1,27 @@
+openapi: 3.1.0
+info: {title: Guard, version: "1"}
+paths:
+  /secret:
+    get:
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: ../orders.yaml}
+  /remote:
+    get:
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: 'https://example.com/schemas/user.yaml'}
+  /loop:
+    get:
+      responses:
+        "200": {$ref: '#/components/responses/A'}
+components:
+  responses:
+    A: {$ref: '#/components/responses/B'}
+    B: {$ref: '#/components/responses/A'}

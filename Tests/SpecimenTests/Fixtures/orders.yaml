@@ -1,0 +1,88 @@
+openapi: 3.1.0
+info:
+  title: Ordini API
+  version: 1.0
+servers:
+  - url: https://{region}.example.com/api/{version}/
+    variables:
+      region: {default: eu}
+      version: {default: v1}
+security:
+  - bearerAuth: []
+paths:
+  /orders:
+    get:
+      operationId: listOrders
+      summary: Elenco ordini
+      tags: [Ordini]
+      parameters:
+        - {name: stato, in: query, schema: {type: string, enum: [aperto, chiuso]}}
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Order'}
+              examples:
+                aperti: {$ref: '#/components/examples/Aperti'}
+                vuoto: {value: []}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+    post:
+      operationId: createOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Order'}
+      responses:
+        "201": {description: created}
+        default: {$ref: '#/components/responses/Unauthorized'}
+  /orders/{id}:
+    parameters:
+      - {name: id, in: path, schema: {type: string}}
+      - {name: X-Trace, in: header, schema: {type: string}}
+    get:
+      parameters:
+        - {name: X-Trace, in: header, required: true, schema: {type: string}}
+      responses:
+        "200": {description: ok}
+        "404": {description: missing}
+    delete:
+      security: []
+      responses:
+        "204": {description: gone}
+  /customers/{id}:
+    get:
+      responses: {"200": {description: one}}
+  /customers/me:
+    get:
+      servers: [{url: /me-api}]
+      responses: {"200": {description: me}}
+  /files/{name}.{ext}:
+    get:
+      responses: {"200": {description: file}}
+components:
+  schemas:
+    Order:
+      type: object
+      properties:
+        id: {type: string}
+        righe:
+          type: array
+          items: {$ref: '#/components/schemas/Order'}
+        example: {type: string, example: {$ref: 'not-a-file.yaml'}}
+  examples:
+    Aperti:
+      summary: Two open orders
+      value: [{id: O-1}, {id: O-2}]
+  responses:
+    Unauthorized:
+      description: no token
+      content:
+        application/json:
+          example: {$ref: './data-not-a-reference.yaml', code: 401}
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer}
+    apiKey: {type: apiKey, in: header, name: X-API-Key}

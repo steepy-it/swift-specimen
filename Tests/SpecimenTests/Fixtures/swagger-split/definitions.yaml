@@ -1,0 +1,7 @@
+Pet:
+  type: object
+  properties:
+    name: {type: string}
+    owner:
+      $ref: "common/types.yaml#/definitions/Owner"
+      x-nullable: true

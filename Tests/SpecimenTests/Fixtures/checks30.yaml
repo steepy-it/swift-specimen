@@ -1,0 +1,35 @@
+openapi: 3.0.3
+info: {title: Checks 3.0, version: 1}
+paths:
+  /issues:
+    get:
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              examples:
+                direct: {$ref: '#/components/examples/issue'}
+                alias: {$ref: '#/components/examples/alias'}
+                inline: {value: {$ref: '#/components/examples/issue'}}
+                loop: {$ref: '#/components/examples/loop'}
+                other: {value: {$ref: '#/components/schemas/Name'}}
+components:
+  examples:
+    issue:
+      value: {id: 1, title: Found a bug}
+    alias:
+      value: {$ref: '#/components/examples/issue'}
+    loop:
+      value: {$ref: '#/components/examples/loop'}
+  schemas:
+    Values:
+      type: object
+      properties:
+        maybe: {type: string, nullable: true}
+        never: {type: string}
+        open: {type: number, minimum: 0, exclusiveMinimum: true}
+        whole: {type: integer, maximum: 10, exclusiveMaximum: true}
+        linked: {$ref: '#/components/schemas/Name', nullable: true}
+        strict: {$ref: '#/components/schemas/Name', maxLength: 1}
+    Name: {type: string, minLength: 2}

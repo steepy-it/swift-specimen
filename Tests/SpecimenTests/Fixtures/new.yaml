@@ -1,0 +1,23 @@
+openapi: 3.2.0
+info: {title: New, version: "1"}
+paths:
+  /search:
+    query:
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              examples:
+                two: {dataValue: [a, b], value: [old]}
+    additionalOperations:
+      LINK:
+        responses: {"204": {description: linked}}
+  /events:
+    get:
+      responses:
+        "200":
+          description: stream
+          content:
+            text/event-stream:
+              itemSchema: {type: object}

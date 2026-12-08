@@ -1,0 +1,5 @@
+schemas:
+  Admin:
+    type: object
+    properties:
+      owner: {$ref: 'openapi.yaml#/components/schemas/Owner'}

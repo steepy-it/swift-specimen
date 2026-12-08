@@ -1,0 +1,16 @@
+openapi: 3.0.3
+info: {title: Types, version: 1.10}
+paths: {}
+x-values:
+  flags: [NO, on, yes, true, False, ~, null]
+  date: 2026-01-15
+  float: 1.0
+  dot: .5
+  plus: +12
+  zeros: 007
+  big: 12345678901234567890
+  hex: 0x1F
+  quoted: "200"
+  200: unquoted key
+  base: &base {a: 1, b: 2}
+  merged: {<<: *base, b: 3}

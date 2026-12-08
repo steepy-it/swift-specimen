@@ -1,0 +1,32 @@
+swagger: "2.0"
+info: {title: Pets, version: "1"}
+paths: {}
+definitions:
+  Pet:
+    type: object
+    discriminator: petType
+    required: [petType, name]
+    properties:
+      petType: {type: string}
+      name: {type: string}
+      owner:
+        $ref: '#/definitions/Owner'
+        x-nullable: true
+  Cat:
+    allOf:
+      - $ref: '#/definitions/Pet'
+      - type: object
+        properties:
+          huntingSkill: {type: string, enum: [clueless, lazy]}
+  Source:
+    type: object
+    discriminator: kind
+    properties:
+      kind: {type: string, enum: [DataShare]}
+  Owner:
+    type: object
+    properties:
+      firstName: {type: string}
+      lastName: {type: string}
+      email: {type: string}
+      photo: {type: file}

@@ -1,0 +1,3 @@
+{"openapi": "3.0.0", "info": {"title": "Json", "version": "1"},
+  "paths": {"/z": {"get": {"responses": {"200": {"description": "z"}}}},
+            "/a": {"get": {"responses": {"200": {"description": "a è 😀"}}}}}}

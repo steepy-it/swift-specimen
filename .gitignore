@@ -1,0 +1,5 @@
+# A library: the packages that use it pin the versions.
+Package.resolved
+.build/
+.swiftpm/
+.DS_Store

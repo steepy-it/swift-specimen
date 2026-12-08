@@ -1,0 +1,7 @@
+type: object
+properties:
+  email: {type: string, format: email}
+  address: {$ref: ./address.yaml}
+  zip: {$ref: '#/$defs/Zip'}
+$defs:
+  Zip: {type: string, pattern: "^[0-9]{5}$"}

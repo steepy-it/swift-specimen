@@ -1,0 +1,144 @@
+swagger: "2.0"
+info: {title: Negozio API, version: "2.1"}
+host: shop.example.com:8443
+basePath: /api/v2/
+schemes: [https, http]
+consumes: [application/json]
+produces: [application/json, application/xml]
+securityDefinitions:
+  basicAuth: {type: basic}
+  apiKey: {type: apiKey, in: header, name: X-API-Key}
+  oauth:
+    type: oauth2
+    flow: accessCode
+    authorizationUrl: https://shop.example.com/auth
+    tokenUrl: https://shop.example.com/token
+    scopes: {read: Read the orders}
+security:
+  - apiKey: []
+parameters:
+  limit: {name: limit, in: query, type: integer, format: int32, minimum: 1, maximum: 100, default: 20}
+  orderBody:
+    name: order
+    in: body
+    required: true
+    description: The new order
+    schema: {$ref: "#/definitions/NewOrder"}
+responses:
+  NotFound:
+    description: not found
+    schema: {$ref: "#/definitions/Error"}
+    examples:
+      application/json: {code: 404, message: no such order}
+paths:
+  x-generated-by: a tool
+  /orders:
+    get:
+      operationId: listOrders
+      tags: [Orders]
+      parameters:
+        - $ref: "#/parameters/limit"
+        - {name: status, in: query, type: array, items: {type: string, enum: [open, closed]}}
+        - {name: ids, in: query, type: array, items: {type: integer}, collectionFormat: multi}
+        - {name: tags, in: query, type: array, items: {type: string}, collectionFormat: pipes}
+        - {name: words, in: query, type: array, items: {type: string}, collectionFormat: ssv}
+        - {name: cols, in: query, type: array, items: {type: array, items: {type: string}}, collectionFormat: tsv}
+        - {name: X-Trace, in: header, type: array, items: {type: string}}
+        - {name: since, in: query, type: string, format: date-time, x-example: "2026-01-01T00:00:00Z"}
+      responses:
+        "200":
+          description: the orders
+          schema: {type: array, items: {$ref: "#/definitions/Order"}}
+          headers:
+            X-Total: {type: integer, description: how many}
+          examples:
+            application/json: [{id: 1, status: open, kind: Order}]
+            text/csv: "id,status\n1,open"
+    post:
+      operationId: createOrder
+      consumes: [application/json, application/vnd.shop+json]
+      security: []
+      parameters:
+        - $ref: "#/parameters/orderBody"
+        - {name: other, in: body, schema: {type: string}}
+      responses:
+        "201": {description: created, schema: {$ref: "#/definitions/Order"}}
+        default: {$ref: "#/responses/NotFound"}
+        x-note: not a response
+  /orders/{id}:
+    parameters:
+      - {name: id, in: path, type: integer, format: int64}
+      - {name: X-Trace, in: header, type: string, required: true}
+    get:
+      produces: []
+      parameters:
+        - {name: X-Trace, in: header, type: string}
+      responses:
+        "200": {description: ok, schema: {$ref: "#/definitions/Order"}}
+        "404": {$ref: "#/responses/NotFound"}
+    delete:
+      schemes: [https]
+      security: [{basicAuth: []}, {oauth: [read]}]
+      responses:
+        "204": {description: deleted}
+    trace:
+      responses: {"200": {description: not a 2.0 method}}
+  /orders/{id}/files:
+    post:
+      parameters:
+        - {name: file, in: formData, type: file, required: true}
+        - {name: note, in: formData, type: string, description: A note}
+        - {name: labels, in: formData, type: array, items: {type: string}, collectionFormat: multi}
+        - {name: sizes, in: formData, type: array, items: {type: integer}}
+      responses: {"200": {description: ok}}
+  /login:
+    post:
+      consumes: [application/x-www-form-urlencoded, application/json]
+      produces: [text/plain]
+      parameters:
+        - {name: user, in: formData, type: string, required: true}
+        - {name: password, in: formData, type: string, format: password, required: true}
+        - {name: raw, in: body, schema: {type: object}}
+      responses:
+        "200":
+          description: a token
+          schema: {type: string}
+          examples:
+            text/plain: abc
+            application/json:
+              token: abc
+              $ref: ./not-a-reference.yaml
+        "302":
+          description: elsewhere
+          x-links: {$ref: ./not-read-either.yaml}
+definitions:
+  Order:
+    type: object
+    required: [id, status, kind]
+    discriminator: kind
+    properties:
+      id: {type: integer, format: int64}
+      status: {type: string, enum: [open, closed]}
+      kind: {type: string}
+      note: {type: string, x-nullable: true}
+      receipt: {type: file}
+      customer:
+        $ref: "#/definitions/Customer"
+        x-nullable: true
+      lines:
+        type: array
+        items: {$ref: "#/definitions/Order"}
+  Customer:
+    type: object
+    x-nullable: false
+    properties:
+      name: {type: string}
+  NewOrder:
+    type: object
+    properties:
+      status: {type: string}
+  Error:
+    type: object
+    properties:
+      code: {type: integer}
+      message: {type: string}

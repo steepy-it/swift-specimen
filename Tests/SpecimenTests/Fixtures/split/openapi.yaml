@@ -1,0 +1,28 @@
+openapi: 3.0.3
+info: {title: Split, version: "1"}
+paths:
+  /users:
+    $ref: ./paths/users.yaml
+  /users/{id}:
+    get:
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: 'schemas/user.yaml'}
+  /people/{id}:
+    $ref: '#/paths/~1users~1%7Bid%7D'
+  /admins:
+    get:
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: 'components.yaml#/schemas/Admin'}
+components:
+  schemas:
+    Owner: {type: object, properties: {name: {type: string}}}
