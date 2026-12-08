@@ -120,4 +120,87 @@ import Testing
         }
         #expect(error?.kind == .tooLarge)
     }
+
+    /// Patterns written to nest deep, overflow a count or build a million characters: sample data falls back quickly.
+    @Test func hostilePatternsFallBackQuickly() throws {
+        let patterns = [
+            String(repeating: "(", count: 33) + "a" + String(repeating: ")", count: 33),
+            String(repeating: "(", count: 5_000) + "a" + String(repeating: ")", count: 5_000),
+            "^a{99999999999999999999}$",
+            "^a{2,99999999999999999999}$",
+            "^(a{1000}){1000}$",
+            "^a{2}{2}{2}{2}{2}{2}{2}{2}{2}{2}$",
+            // Repetitions of what can be empty write nothing, but checking them takes hours.
+            "^((((a?){1000}){1000}){1000}){1000}b$",
+            "^(((?:){1000}){1000}){1000}$",
+            // 100 KB.
+            String(repeating: "[a-z]", count: 20_000),
+        ]
+        for pattern in patterns {
+            let document = try patternDocument(pattern)
+            let start = ContinuousClock.now
+            #expect(document.sample(schema("#/components/schemas/S")) == .string("string"), "\(pattern.prefix(40))")
+            var generator = SeededGenerator(seed: 1)
+            let random = document.randomSample(schema("#/components/schemas/S"), using: &generator)
+            #expect(document.validate(random, against: schema("#/components/schemas/S")) == [] || random.string?.hasPrefix("text-") == true)
+            #expect(ContinuousClock.now - start < .seconds(1), "\(pattern.prefix(40))")
+        }
+    }
+
+    /// `(a+)+b` backtracks for hours on forty `a`s from the other alternative: one check that runs out of time stops the rest.
+    @Test func aSlowPatternStopsSampleChecks() throws {
+        let yaml = Self.head + #"""
+        components:
+          schemas:
+            Codes: {type: array, minItems: 300, items: {type: string, pattern: '^(?:(a+)+b|a{40})$'}}
+        """#
+        let document = try OpenAPIDocument.read(Data(yaml.utf8))
+        let codes = schema("#/components/schemas/Codes")
+        let start = ContinuousClock.now
+        var generator = SeededGenerator(seed: 3)
+        let items = document.randomSample(codes, using: &generator).array ?? []
+        #expect(ContinuousClock.now - start < .seconds(1))
+        #expect(items.count == 300)
+        // What was made before the stop is `a…ab`; then the usual value.
+        #expect(items.allSatisfy { $0.string.map { $0.hasSuffix("ab") || $0.hasPrefix("text-") } == true })
+        #expect(items.contains { $0.string?.hasPrefix("text-") == true })
+    }
+
+    /// The usual value is checked against the file's pattern too: a name of thirty `x`s against `^(x+)+y$` backtracks for hours.
+    @Test func aSlowPatternOnTheUsualValueStops() throws {
+        let name = String(repeating: "x", count: 30)
+        let yaml = Self.head + """
+        components:
+          schemas:
+            Slow: {type: object, properties: {\(name): {type: string, pattern: '^(x+)+y$'}, code: {type: string, pattern: '^[A-Z]{2}$'}}}
+        """
+        let document = try OpenAPIDocument.read(Data(yaml.utf8))
+        let slow = schema("#/components/schemas/Slow")
+        let start = ContinuousClock.now
+        #expect(document.sample(slow).object?[name] == .string(name))
+        var generator = SeededGenerator(seed: 1)
+        #expect(document.randomSample(slow, using: &generator).object?.count == 2)
+        #expect(ContinuousClock.now - start < .seconds(1))
+    }
+
+    /// A `minProperties` near Int's limit stops at `maxValues`, also when keys come from a pattern.
+    @Test func aHugeMinPropertiesStops() throws {
+        let yaml = Self.head + """
+        components:
+          schemas:
+            Extra: {type: object, minProperties: 9223372036854775807, additionalProperties: {type: string}}
+            Keys: {type: object, minProperties: 9223372036854775807, patternProperties: {'^[a-z]+$': {type: string}}, additionalProperties: false}
+            Few: {type: object, minProperties: 9223372036854775807, patternProperties: {'^x-$': {type: string}}, additionalProperties: false}
+        """
+        let document = try OpenAPIDocument.read(Data(yaml.utf8))
+        for name in ["Extra", "Keys", "Few"] {
+            let start = ContinuousClock.now
+            let fixed = document.sample(schema("#/components/schemas/\(name)")).object?.count ?? 0
+            var generator = SeededGenerator(seed: 2)
+            let random = document.randomSample(schema("#/components/schemas/\(name)"), using: &generator).object?.count ?? 0
+            #expect(fixed <= 10_000 && random <= 10_000, "\(name)")
+            #expect(name != "Few" || (fixed == 1 && random == 1))
+            #expect(ContinuousClock.now - start < .seconds(1), "\(name)")
+        }
+    }
 }

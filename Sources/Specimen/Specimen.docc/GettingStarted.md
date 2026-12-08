@@ -8,7 +8,7 @@ In `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/steepy-it/swift-specimen.git", from: "0.1.0"),
+    .package(url: "https://github.com/steepy-it/swift-specimen.git", from: "0.2.0"),
 ],
 targets: [
     .target(name: "MyMock", dependencies: [
@@ -40,7 +40,7 @@ A file that can't be read at all throws ``OpenAPIError``, with the file, line an
 
 ## Answer a request
 
-This function takes a request as plain values, so it fits any server framework. It routes the request, checks it, and answers with the file's example or with sample data.
+This function takes a request as plain values, so it fits any server framework. It routes the request, checks its credentials and the rest of it, and answers with the file's example or with sample data.
 
 ```swift
 struct MockAnswer {
@@ -64,8 +64,13 @@ func answer(method: String, path: String, query: [OpenAPIRequest.Field],
         return MockAnswer(status: 404, body: Data())
     }
 
-    // Does the request match the file?
+    // Credentials first: without them a real server would answer 401.
     let request = OpenAPIRequest(pathParameters: route.pathParameters, query: query, headers: headers, body: body)
+    if !document.unmetSecurity(request, for: route.operation).isEmpty {
+        return MockAnswer(status: 401, body: Data())
+    }
+
+    // Does the request match the file?
     let violations = document.check(request, for: route.operation)
     if !violations.isEmpty {
         let messages = OpenAPIValue.array(violations.map { .string($0.description) })

@@ -14,6 +14,8 @@ print(order.jsonText(pretty: true))
 
 It takes, in order: `const`, the schema's `example`, its first `examples`, its `default`, the first of its `enum`. Otherwise it builds a value from the type: a string by its `format` (`user@example.com`, `2026-01-15T09:30:00Z`) or the property's name, `0` moved inside `minimum` and `maximum`, `true`, one item per array (or `minItems`), every property of an object.
 
+A string with a `pattern` keeps that value when it fits, and is otherwise built from the pattern: `^[A-Z]{2}[0-9]{4}$` gives `AA0000`. Patterns that use lookarounds, backreferences, `\b`, `\p{…}` or flags keep the usual value. An object with `minProperties` gets keys made from its `patternProperties`, then `property1`, `property2`… when `additionalProperties` allows them.
+
 `allOf` is merged, `oneOf` and `anyOf` take their first alternative, and a discriminator property gets the name that picks it. A schema that contains itself stops at its second level.
 
 ## New values every time
@@ -61,4 +63,4 @@ let body = document.sample(schema, options: OpenAPISampleOptions(direction: .req
 
 ## Not yet
 
-Sample data doesn't follow `pattern`, `patternProperties` or `minProperties`. A string with a `pattern` may not match it.
+Sample data doesn't follow `propertyNames` or `dependentSchemas`.

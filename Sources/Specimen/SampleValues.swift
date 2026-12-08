@@ -41,7 +41,7 @@ struct Person {
 extension SampleBuilder {
     // MARK: Strings
 
-    mutating func string(_ shape: Shape, name: String?) -> String {
+    mutating func string(_ shape: Shape, name: String?, schemas: [OpenAPISchema]) -> String {
         let format = shape["format"]?.string
         let text: String
         if random {
@@ -51,7 +51,19 @@ extension SampleBuilder {
         } else {
             text = name ?? "string"
         }
-        return Self.fit(text, minimum: shape.integer("minLength"), maximum: shape.integer("maxLength"))
+        let plain = Self.fit(text, minimum: shape.integer("minLength"), maximum: shape.integer("maxLength"))
+        // The usual value stays when it already fits the pattern: `user@example.com` reads better than `A@A.AA`.
+        guard shape["pattern"] != nil, !accepts(plain, schemas) else { return plain }
+        return patternText(shape, schemas: schemas) ?? plain
+    }
+
+    /// Text made from `pattern` within the length bounds, kept only if the whole schema accepts it.
+    private mutating func patternText(_ shape: Shape, schemas: [OpenAPISchema]) -> String? {
+        guard let pattern = shape["pattern"]?.string, let parsed = parsedPattern(pattern),
+              let text = parsed.sample.text(minLength: shape.integer("minLength") ?? 0, maxLength: shape.integer("maxLength"),
+                                            random: random, using: &generator)
+        else { return nil }
+        return accepts(text, schemas) ? text : nil
     }
 
     /// Pads with `x` up to `minLength`, at most 10,000 characters, and cuts at `maxLength`.

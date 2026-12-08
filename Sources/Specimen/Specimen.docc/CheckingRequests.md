@@ -60,8 +60,9 @@ What is wrong comes first, then what is missing. At most 50 violations come back
 - Parameters in the path, query, headers and cookies, read by their `style` and `explode` (`?ids=1,2`, `?ids=1&ids=2`, `filter[status]=open`), turned into their types (`"42"` into `42`) and checked. Header parameters named `Accept`, `Content-Type` and `Authorization` are left out, as OpenAPI says.
 - The body: missing when it is required, a `Content-Type` the operation doesn't take, and JSON, form and text bodies against their schema. Multipart bodies are only checked for being there.
 - Query items and headers the operation doesn't name pass.
+- In 3.1 and 3.2 files, `propertyNames`, `dependentSchemas` and the values of `patternProperties`. 3.0 doesn't define them.
 
-Where a file is unclear, the request passes: a request turned away by mistake stops whoever is testing. So `oneOf` passes when at least one alternative fits, `additionalProperties: false` lets through the properties of schemas joined to it by `allOf`, and `readOnly` properties are never required in a request. What lies more than 20 schemas deep, one inside the other, passes too, and so do the values left when the patterns of one check have used their 100 ms.
+Where a file is unclear, the request passes: a request turned away by mistake stops whoever is testing. So `oneOf` passes when at least one alternative fits, `additionalProperties: false` lets through the properties of schemas joined to it by `allOf`, `readOnly` properties are never required in a request, and a `patternProperties` pattern that doesn't compile lets its names through. What lies more than 20 schemas deep, one inside the other, passes too, and so do the values left when the patterns of one check have used their 100 ms.
 
 The check reads the whole body, and a JSON body takes up to about 30 times its size in memory: cap the size of request bodies in your server.
 
@@ -85,10 +86,24 @@ for operation in document.operations {
 
 With `direction: .response`, `writeOnly` properties are the ones never required.
 
+## Check credentials
+
+``OpenAPIDocument/unmetSecurity(_:for:)`` says whether a request carries the credentials its operation asks for. It returns the operation's requirements when the request meets none of them, and nothing when it meets one:
+
+```swift
+if !document.unmetSecurity(request, for: operation).isEmpty {
+    // Answer 401.
+}
+```
+
+- A bearer token, a Basic or other `http` scheme, an API key in a header, query or cookie, and OAuth 2 and OpenID Connect as a bearer token.
+- Only that the credential is there and not empty: any value passes.
+- An operation's `security` replaces the document's, `security: []` asks for nothing, and an empty requirement (`- {}`) makes credentials optional.
+- What a request can't show passes: `mutualTLS`, and schemes the file doesn't describe.
+
 ## Not checked
 
-- Security: whether the request carries the credentials the operation asks for.
-- `if`/`then`/`else`, `unevaluatedProperties`, `propertyNames`, `dependentSchemas`, the values of `patternProperties`, the fields of a multipart body, and 3.2's `in: querystring` parameters.
+- `if`/`then`/`else`, `unevaluatedProperties`, the fields of a multipart body, and 3.2's `in: querystring` parameters.
 - Formats other than `date-time`, `date`, `time`, `email`, `uuid`, `uri`, `ipv4`, `ipv6`, `byte`, `int32` and `int64`: they pass.
 - `pattern` uses `NSRegularExpression`. OpenAPI writes patterns as JavaScript regular expressions; the two agree on the common cases.
 - Numbers with tens of thousands of digits skip `minimum`, `maximum` and `multipleOf`.

@@ -63,3 +63,4 @@ Start with <doc:GettingStarted>.
 - <doc:CheckingRequests>
 - ``OpenAPIRequest``
 - ``OpenAPIViolation``
+- ``OpenAPIDocument/unmetSecurity(_:for:)``

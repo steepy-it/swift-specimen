@@ -54,10 +54,20 @@ struct SampleBuilder<G: RandomNumberGenerator> {
     private var path: Set<OpenAPIPlace> = []
     var people: [PersonFrame] = []
     private var followed: [FollowedKey: OpenAPISchema?] = [:]
+    private var patterns: [String: ParsedPattern?] = [:]
+    private var checked: [Checked: Bool] = [:]
+    /// Pattern checks of one sample share this time: a file can make each take the validator's 100 ms.
+    private static var checkTime: Duration { .seconds(1) }
+    private var checkTimeLeft = checkTime
 
     private struct FollowedKey: Hashable {
         let file: Int
         let value: OpenAPIValue
+    }
+
+    private struct Checked: Hashable {
+        let text: String
+        let schemas: [OpenAPISchema]
     }
 
     init(document: OpenAPIDocument, options: OpenAPISampleOptions, generator: G, random: Bool) {
@@ -253,7 +263,7 @@ struct SampleBuilder<G: RandomNumberGenerator> {
         case "array":
             if random, let given, shape["items"] == nil, shape["prefixItems"] == nil { return .value(given) }
             return array(shape, depth: depth)
-        case "string": return .value(.string(string(shape, name: name)))
+        case "string": return .value(.string(string(shape, name: name, schemas: schemas)))
         case "integer": return .value(.number(integer(shape)))
         case "number": return .value(.number(number(shape)))
         case "boolean": return .value(.bool(random ? Bool.random(using: &generator) : true))
@@ -272,7 +282,8 @@ struct SampleBuilder<G: RandomNumberGenerator> {
         }
         if types.count > 1, let null = types.firstIndex(of: "null") { types.append(types.remove(at: null)) }
         if !types.isEmpty { return types }
-        if !shape.properties.isEmpty || shape["additionalProperties"] != nil || shape["discriminator"] != nil { return ["object"] }
+        if !shape.properties.isEmpty || shape["additionalProperties"] != nil || shape["patternProperties"] != nil || shape["minProperties"] != nil
+            || shape["discriminator"] != nil { return ["object"] }
         if shape["items"] != nil || shape["prefixItems"] != nil { return ["array"] }
         if shape["format"] != nil || shape["minLength"] != nil || shape["maxLength"] != nil || shape["pattern"] != nil { return ["string"] }
         if shape["minimum"] != nil || shape["maximum"] != nil || shape["multipleOf"] != nil { return ["number"] }
@@ -328,7 +339,110 @@ struct SampleBuilder<G: RandomNumberGenerator> {
                 object["property\(index)"] = value
             }
         }
+        // Capped as `minItems` is.
+        let least = min(max(shape.integer("minProperties") ?? 0, 0), 1_000_000)
+        if object.count < least { fill(&object, upTo: least, shape, depth: depth) }
         return .value(.object(object))
+    }
+
+    /// Up to `minProperties`: first keys made from `patternProperties`, then `property1`, `property2`… for `additionalProperties`.
+    private mutating func fill(_ object: inout OrderedObject, upTo least: Int, _ shape: Shape, depth: Int) {
+        let declared = Set(shape.properties.map(\.name))
+        if let keyword = shape.keywords["patternProperties"], let patterns = keyword.value.object {
+            for entry in patterns {
+                guard object.count < least, !exhausted else { return }
+                guard let parsed = parsedPattern(entry.key) else { continue }
+                let schema = OpenAPISchema(value: entry.value, place: keyword.place.appending(entry.key))
+                var variants = SplitMix64(state: 1)
+                while object.count < least, !exhausted, let key = patternKey(parsed, taken: object, declared: declared, variants: &variants),
+                      case .value(let value) = value(of: [schema], name: nil, depth: depth + 1, pathValue: nil) {
+                    object[key] = value
+                }
+            }
+        }
+        // Without `additionalProperties` any property is allowed, as with `true`; that schema has no references, so any place in the file does.
+        let extra = shape.keywords["additionalProperties"]
+        guard extra?.value != .bool(false),
+              let schema = extra?.schema ?? shape.keywords["minProperties"].map({ OpenAPISchema(value: .bool(true), place: $0.place) })
+        else { return }
+        var number = 0
+        while object.count < least, !exhausted {
+            number += 1
+            let key = "property\(number)"
+            guard object[key] == nil, !declared.contains(key) else { continue }
+            guard case .value(let value) = value(of: [schema], name: nil, depth: depth + 1, pathValue: nil) else { return }
+            object[key] = value
+        }
+    }
+
+    /// A key that matches the pattern and isn't taken, or nil after a few tries.
+    private mutating func patternKey(_ parsed: ParsedPattern, taken object: OrderedObject, declared: Set<String>,
+                                     variants: inout SplitMix64) -> String? {
+        for attempt in 0..<16 {
+            // Fixed keys after the first vary through a generator of their own, the same on every run.
+            let base = attempt == 0 || random
+                ? parsed.sample.text(minLength: 0, maxLength: nil, random: random, using: &generator)
+                : parsed.sample.text(minLength: 0, maxLength: nil, random: true, using: &variants)
+            guard let base else { return nil }
+            for key in [base, base + String(object.count + 1)] where object[key] == nil && !declared.contains(key) {
+                if matches(parsed.expression, key) { return key }
+            }
+        }
+        return nil
+    }
+
+    // MARK: Patterns
+
+    struct ParsedPattern {
+        let sample: PatternSample
+        let expression: NSRegularExpression
+    }
+
+    /// Cached: a big schema follows the same references thousands of times.
+    mutating func parsedPattern(_ pattern: String) -> ParsedPattern? {
+        guard pattern.utf8.count <= 4 * PatternSample.maxPatternLength else { return nil }
+        if let known = patterns[pattern] { return known }
+        // A pattern that `NSRegularExpression` can't read is never checked, so text made from it proves nothing.
+        let parsed = (try? PatternSample(pattern)).flatMap { sample in
+            (try? NSRegularExpression(pattern: pattern)).map { ParsedPattern(sample: sample, expression: $0) }
+        }
+        patterns[pattern] = parsed
+        return parsed
+    }
+
+    /// Whether every schema accepts `text` with nothing left unchecked. Cached, as patterns are.
+    mutating func accepts(_ text: String, _ schemas: [OpenAPISchema]) -> Bool {
+        let key = Checked(text: text, schemas: schemas)
+        if let known = checked[key] { return known }
+        guard checkTimeLeft > .zero else { return false }
+        let start = ContinuousClock.now
+        var accepted = true
+        for schema in schemas where !surelyFits(.string(text), schema) {
+            accepted = false
+            // No violation and no sure fit: the check was cut short, as by the patterns' 100 ms, and the next could cost as much.
+            if document.validate(.string(text), against: schema, direction: options.direction, limit: 1).isEmpty { checkTimeLeft = .zero }
+            break
+        }
+        checkTimeLeft -= ContinuousClock.now - start
+        checked[key] = accepted
+        return accepted
+    }
+
+    /// Whether `key` surely matches, within the checks' time.
+    private mutating func matches(_ expression: NSRegularExpression, _ key: String) -> Bool {
+        guard checkTimeLeft > .zero else { return false }
+        let start = ContinuousClock.now
+        var checker = SchemaValidator(document: document, direction: options.direction, location: .body, limit: 1)
+        let matched = checker.matches(expression, key)
+        if matched == nil { checkTimeLeft = .zero }
+        checkTimeLeft -= ContinuousClock.now - start
+        return matched == true
+    }
+
+    /// `not` reports a match only when it is sure: a check cut short, as by the patterns' time, adds nothing.
+    private func surelyFits(_ value: OpenAPIValue, _ schema: OpenAPISchema) -> Bool {
+        let negated = OpenAPISchema(value: .object(OrderedObject([.init(key: "not", value: schema.value)])), place: schema.place)
+        return document.validate(value, against: negated, direction: options.direction, limit: 1).contains { $0.kind == .schema(keyword: "not") }
     }
 
     private mutating func array(_ shape: Shape, depth: Int) -> Built {

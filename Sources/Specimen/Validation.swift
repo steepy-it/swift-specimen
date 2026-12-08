@@ -180,6 +180,13 @@ struct SchemaValidator {
                 validate(value, OpenAPISchema(value: member, place: place.appending("allOf", String(offset))), at: path, context: group, into: &found)
             }
         }
+        if !is30, let dependents = schema["dependentSchemas"]?.object {
+            var inner = group
+            inner.siblings.merge(declaredProperties(schema, at: place)) { first, _ in first }
+            for entry in dependents where value[entry.key] != nil {
+                validate(value, OpenAPISchema(value: entry.value, place: place.appending("dependentSchemas", entry.key)), at: path, context: inner, into: &found)
+            }
+        }
         for key in ["oneOf", "anyOf"] {
             guard let alternatives = schema[key]?.array, !alternatives.isEmpty else { continue }
             var inner = group
@@ -425,6 +432,18 @@ struct SchemaValidator {
         if let maximum = schema["maxProperties"]?.int, object.count > maximum {
             add("must have at most \(Self.count(maximum, "property", plural: "properties")), got \(object.count)", at: path, kind: .schema(keyword: "maxProperties"), into: &found)
         }
+        if !is30, let names = schema["propertyNames"] {
+            let namesSchema = OpenAPISchema(value: names, place: place.appending("propertyNames"))
+            for entry in object {
+                guard found.count < limit else { break }
+                var probe: [OpenAPIViolation] = []
+                validate(.string(entry.key), namesSchema, at: path, context: Context(), into: &probe)
+                for violation in probe {
+                    add("has a property name " + Self.shown(.string(entry.key)) + " that " + violation.message, at: path,
+                        kind: .schema(keyword: "propertyNames"), into: &found)
+                }
+            }
+        }
         for entry in schema["dependentRequired"]?.object ?? OrderedObject() where object[entry.key] != nil {
             for name in entry.value.array?.compactMap(\.string) ?? [] where object[name] == nil {
                 add("is required when " + entry.key + " is there", at: Self.child(path, name), kind: .missing, into: &found)
@@ -435,15 +454,17 @@ struct SchemaValidator {
         for entry in object {
             guard found.count < limit else { break }
             let at = Self.child(path, entry.key)
-            if let property = properties[entry.key] {
-                let propertySchema = OpenAPISchema(value: property, place: place.appending("properties", entry.key))
-                if isHidden(propertySchema) { continue }
-                validate(entry.value, propertySchema, at: at, context: Context(), into: &found)
-                continue
+            let declared = properties[entry.key].map { OpenAPISchema(value: $0, place: place.appending("properties", entry.key)) }
+            if let declared {
+                if isHidden(declared) { continue }
+                validate(entry.value, declared, at: at, context: Context(), into: &found)
             }
-            guard let additional, additional != .bool(true) else { continue }
+            // 3.0 doesn't define `patternProperties`: there a match only lets a name through `additionalProperties`.
+            let patterned = is30 ? false : matchesPatternProperty(entry, schema, place, at: at, check: true, into: &found)
+            guard declared == nil, let additional, additional != .bool(true) else { continue }
             if known == nil { known = context.siblings.merging(declaredProperties(schema, at: place)) { first, _ in first } }
-            if known![entry.key] != nil || matchesPatternProperty(entry.key, schema) { continue }
+            if known![entry.key] != nil || patterned { continue }
+            if is30, matchesPatternProperty(entry, schema, place, at: at, check: false, into: &found) { continue }
             if additional == .bool(false) {
                 let allowed = properties.keys
                 let list = allowed.isEmpty ? "none" : allowed.prefix(12).joined(separator: ", ") + (allowed.count > 12 ? ", …" : "")
@@ -460,14 +481,22 @@ struct SchemaValidator {
         }
     }
 
-    private mutating func matchesPatternProperty(_ name: String, _ schema: OrderedObject) -> Bool {
-        for pattern in schema["patternProperties"]?.object?.keys ?? [] {
-            // A pattern that ran out of time counts as a match: the name passes.
-            if let expression = regularExpression(pattern), matches(expression, name) != false {
-                return true
+    /// With `check`, the value must also fit the schema of each pattern its name matches.
+    private mutating func matchesPatternProperty(_ entry: OrderedObject.Entry, _ schema: OrderedObject, _ place: OpenAPIPlace, at path: String,
+                                                 check: Bool, into found: inout [OpenAPIViolation]) -> Bool {
+        var matched = false
+        for pattern in schema["patternProperties"]?.object ?? OrderedObject() {
+            // A pattern that doesn't compile, or runs out of time, counts as a match whose schema isn't applied: the name passes.
+            let match = regularExpression(pattern.key).flatMap { matches($0, entry.key) }
+            guard match != false else { continue }
+            if !check { return true }
+            matched = true
+            if match == true {
+                validate(entry.value, OpenAPISchema(value: pattern.value, place: place.appending("patternProperties", pattern.key)), at: path,
+                         context: Context(), into: &found)
             }
         }
-        return false
+        return matched
     }
 
     /// `readOnly` in a request, `writeOnly` in a response, also through `$ref` and `allOf`.

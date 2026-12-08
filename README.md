@@ -9,7 +9,7 @@ It needs only Foundation and [Yams](https://github.com/jpsim/Yams), and runs on 
 In `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/steepy-it/swift-specimen.git", from: "0.1.0"),
+.package(url: "https://github.com/steepy-it/swift-specimen.git", from: "0.2.0"),
 ```
 
 and `.product(name: "Specimen", package: "swift-specimen")` in your target's dependencies.
@@ -42,11 +42,14 @@ In Xcode, choose Product › Build Documentation to read them with the API refer
 **Builds sample data** (`sample` and `randomSample`).
 - `sample` gives the same value on every call: the schema's examples and defaults first, then a value from its type and format. A path parameter fills the property with its name, so `GET /orders/42` gives an order with `id: 42`.
 - `randomSample` gives new values on every call, from a generator you pass: pass a seeded one in tests. An object that looks like a person gets a matching name and email.
+- A string with a `pattern` that its usual value doesn't fit is built from the pattern: `^[A-Z]{2}[0-9]{4}$` gives `AA0000`. `minProperties` is met with keys made from `patternProperties`.
 - `allOf` is merged, `oneOf` and `anyOf` take an alternative, and a discriminator gets its value. A response leaves out `writeOnly` properties, a request body `readOnly` ones.
 
 **Checks requests** (`check` and `validate`).
 - Parameters in path, query, headers and cookies are read by their `style` and `explode`, turned into their types (`"42"` into `42`) and checked.
+- In 3.1 and 3.2 files, `propertyNames`, `dependentSchemas` and the values of `patternProperties` are checked too. 3.0 doesn't define them.
 - JSON, form and text bodies are checked against their schema. A `Content-Type` the operation doesn't take is its own kind of error.
+- Credentials are checked separately, with `unmetSecurity`: a bearer token, a key in a header, query or cookie. Only that they are there: any value passes.
 - Each problem says where and what: `body.items[0].quantity must be an integer, got the string "three"`.
 - Where a file is unclear, the request passes. A request turned away by mistake stops whoever is testing. So `oneOf` passes when at least one alternative fits, `additionalProperties: false` lets through the properties of the schemas joined to it by `allOf`, and `readOnly` properties are never required in a request.
 
@@ -126,24 +129,24 @@ A mock server often reads a file from someone else's repository, and anything on
 - YAML is read on a thread of its own with a large stack, so a deeply nested file gives an error, not a crash.
 - A check goes at most 20 schemas deep, one inside the other: about 10 levels of objects through `$ref`. What lies deeper passes. So a long chain of schemas, or a deep body, can't use up the stack of a Task's thread, even in a Debug build.
 - The patterns of one check share 100 ms of matching time; past it, the remaining values pass. So a `pattern` that backtracks for hours can't hold up a request.
+- Sample data stops following patterns after one that runs out of time: a hostile `pattern` costs a sample about 200 ms, and the remaining strings keep their usual value.
 - Matching a path against a template with several variables in one segment stops after a fixed number of steps.
 - Request bodies have no size limit here: cap them in your server. A JSON body takes up to about 30 times its size in memory while it is checked.
 
 ## Not yet
 
-- Sample data doesn't follow `pattern`, `patternProperties` or `minProperties`.
-- Not checked: `if`/`then`/`else`, `unevaluatedProperties`, `propertyNames`, `dependentSchemas`, the values of `patternProperties`, the fields of a multipart body, and 3.2's `in: querystring` parameters.
+- Sample data doesn't follow `propertyNames` or `dependentSchemas`, nor patterns with lookarounds, backreferences, `\b`, `\p{…}` or flags.
+- Not checked: `if`/`then`/`else`, `unevaluatedProperties`, the fields of a multipart body, and 3.2's `in: querystring` parameters.
 - Formats checked: `date-time`, `date`, `time`, `email`, `uuid`, `uri`, `ipv4`, `ipv6`, `byte`, `int32`, `int64`. Others pass.
 - `pattern` uses `NSRegularExpression`. OpenAPI writes patterns as JavaScript regular expressions; the two agree on the common cases.
 - 3.1's `$id` and `$anchor` aren't followed. `externalValue` is never fetched.
 - Webhooks and callbacks aren't read as operations.
-- Security isn't checked: whether a request carries the credentials its operation asks for.
 - Issues give a JSON Pointer to the problem, not its line.
 - Numbers with tens of thousands of digits skip `minimum`, `maximum` and `multipleOf`.
 
 ## Requirements
 
-Swift 6.2 or later. macOS 13, iOS 16, or Linux (tested with Swift 6.2.4 and 6.4.3).
+Swift 6.2 or later. macOS 13, iOS 16, or Linux (tested with Swift 6.2.4 on Linux and 6.4.2 on macOS).
 
 ## Tests
 
