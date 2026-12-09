@@ -129,7 +129,7 @@ A mock server often reads a file from someone else's repository, and anything on
 - YAML is read on a thread of its own with a large stack, so a deeply nested file gives an error, not a crash.
 - A check goes at most 20 schemas deep, one inside the other: about 10 levels of objects through `$ref`. What lies deeper passes. So a long chain of schemas, or a deep body, can't use up the stack of a Task's thread, even in a Debug build.
 - The patterns of one check share 100 ms of matching time; past it, the remaining values pass. So a `pattern` that backtracks for hours can't hold up a request.
-- Sample data stops following patterns after one that runs out of time: a hostile `pattern` costs a sample about 200 ms, and the remaining strings keep their usual value.
+- Sample data stops following patterns after one that runs out of time: a hostile `pattern` costs a sample about 200 ms, and the remaining strings keep their usual value. A file with thousands of such samples can share one time among them all: `OpenAPISampleOptions(sharedTime: OpenAPISampleTime(.seconds(20)))`.
 - Matching a path against a template with several variables in one segment stops after a fixed number of steps.
 - Request bodies have no size limit here: cap them in your server. A JSON body takes up to about 30 times its size in memory while it is checked.
 

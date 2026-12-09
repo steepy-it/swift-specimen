@@ -57,6 +57,7 @@ Start with <doc:GettingStarted>.
 
 - <doc:SampleData>
 - ``OpenAPISampleOptions``
+- ``OpenAPISampleTime``
 
 ### Checking requests
 

@@ -204,3 +204,51 @@ import Testing
         }
     }
 }
+
+/// One file can have thousands of samples, each with its second of checks: they share a time (review 1.0.2 of SteepyAscent, #12).
+@Suite struct SharedTimeTests {
+    static let yaml = SecurityTests.head + """
+    components:
+      schemas:
+        Slow: {type: object, properties: {code: {type: string, pattern: '^[A-Z]{2}$'}, \(String(repeating: "x", count: 30)): {type: string, pattern: '^(x+)+y$'}}}
+    """
+
+    @Test func manySlowSamplesStopAtTheSharedTime() throws {
+        let document = try OpenAPIDocument.read(Data(Self.yaml.utf8))
+        let slow = schema("#/components/schemas/Slow")
+        let time = OpenAPISampleTime(.milliseconds(500))
+        let options = OpenAPISampleOptions(sharedTime: time)
+        let start = ContinuousClock.now
+        let samples = (0..<100).map { _ in document.sample(slow, options: options) }
+        #expect(ContinuousClock.now - start < .milliseconds(1500))
+        #expect(time.ranOut)
+        // The first follow the pattern; the last have the usual value.
+        #expect(samples.first?.object?["code"] == .string("AA"))
+        #expect(samples.last?.object?["code"] == .string("code"))
+        var generator = SeededGenerator(seed: 1)
+        #expect(document.randomSample(slow, options: options, using: &generator).object?.count == 2)
+    }
+
+    @Test func endStopsTheChecks() throws {
+        let document = try OpenAPIDocument.read(Data(Self.yaml.utf8))
+        let time = OpenAPISampleTime(.seconds(60))
+        #expect(!time.ranOut)
+        time.end()
+        let start = ContinuousClock.now
+        let sample = document.sample(schema("#/components/schemas/Slow"), options: OpenAPISampleOptions(sharedTime: time))
+        #expect(ContinuousClock.now - start < .milliseconds(50))
+        #expect(sample.object?["code"] == .string("code"))
+        #expect(time.ranOut)
+    }
+
+    @Test func withTimeLeftNothingRunsOut() throws {
+        let time = OpenAPISampleTime(.seconds(60))
+        let fast = try OpenAPIDocument.read(Data((SecurityTests.head + """
+        components:
+          schemas:
+            Fast: {type: object, properties: {code: {type: string, pattern: '^[A-Z]{2}$'}}}
+        """).utf8))
+        #expect(fast.sample(schema("#/components/schemas/Fast"), options: OpenAPISampleOptions(sharedTime: time)).object?["code"] == .string("AA"))
+        #expect(!time.ranOut)
+    }
+}

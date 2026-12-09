@@ -56,6 +56,7 @@ let first = document.randomSample(schema, using: &seeded)
 - ``OpenAPISampleOptions/direction``: a response (the default) leaves out `writeOnly` properties, a request body leaves out `readOnly` ones. Pass `.request` to build a request body.
 - ``OpenAPISampleOptions/pathParameters``: a top-level property with a parameter's name takes its value, turned into the property's type. `id` takes the one parameter left whose name ends in `id`, such as `petId`.
 - ``OpenAPISampleOptions/maxDepth`` and ``OpenAPISampleOptions/maxValues``: deeper or later objects and arrays come out empty, so a large schema can't grow without end.
+- ``OpenAPISampleOptions/sharedTime``: an ``OpenAPISampleTime`` that the `pattern` checks of many samples share, such as all those of one file. Once it runs out, strings take their usual value; ``OpenAPISampleTime/ranOut`` says whether that happened, and ``OpenAPISampleTime/end()`` stops the checks at once, as when a task is cancelled.
 
 ```swift
 let body = document.sample(schema, options: OpenAPISampleOptions(direction: .request))

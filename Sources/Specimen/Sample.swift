@@ -15,12 +15,51 @@ public struct OpenAPISampleOptions: Sendable {
     public var maxDepth: Int
     /// After this many values, objects and arrays come out empty.
     public var maxValues: Int
+    /// Time shared with other samples, such as all those of one file. Nil: each sample has its own second.
+    public var sharedTime: OpenAPISampleTime?
 
-    public init(direction: Direction = .response, pathParameters: [String: String] = [:], maxDepth: Int = 32, maxValues: Int = 10_000) {
+    public init(direction: Direction = .response, pathParameters: [String: String] = [:], maxDepth: Int = 32, maxValues: Int = 10_000,
+                sharedTime: OpenAPISampleTime? = nil) {
         self.direction = direction
         self.pathParameters = pathParameters
         self.maxDepth = maxDepth
         self.maxValues = maxValues
+        self.sharedTime = sharedTime
+    }
+}
+
+/// The time that the `pattern` checks of many samples share. Each sample still has at most a second of its own.
+/// Once the time runs out, or after `end()`, a string with a `pattern` takes its usual value, unchecked:
+/// `"code"` instead of `"AB"`.
+public final class OpenAPISampleTime: @unchecked Sendable {
+    private let lock = NSLock()
+    private var left: Duration
+    private var skipped = false
+
+    public init(_ total: Duration) {
+        left = total
+    }
+
+    /// Whether a sample skipped a check because the time had run out.
+    public var ranOut: Bool {
+        lock.withLock { skipped }
+    }
+
+    /// Whether there is time left; if not, the check that asked is skipped.
+    func hasTime() -> Bool {
+        lock.withLock {
+            if left <= .zero { skipped = true }
+            return left > .zero
+        }
+    }
+
+    func spend(_ duration: Duration) {
+        lock.withLock { left -= duration }
+    }
+
+    /// Spends what is left: the next checks are skipped. A task that is cancelled can call it to stop sooner.
+    public func end() {
+        lock.withLock { left = .zero }
     }
 }
 
@@ -414,8 +453,9 @@ struct SampleBuilder<G: RandomNumberGenerator> {
     mutating func accepts(_ text: String, _ schemas: [OpenAPISchema]) -> Bool {
         let key = Checked(text: text, schemas: schemas)
         if let known = checked[key] { return known }
-        guard checkTimeLeft > .zero else { return false }
+        guard checkTimeLeft > .zero, options.sharedTime?.hasTime() ?? true else { return false }
         let start = ContinuousClock.now
+        defer { options.sharedTime?.spend(ContinuousClock.now - start) }
         var accepted = true
         for schema in schemas where !surelyFits(.string(text), schema) {
             accepted = false
@@ -430,8 +470,9 @@ struct SampleBuilder<G: RandomNumberGenerator> {
 
     /// Whether `key` surely matches, within the checks' time.
     private mutating func matches(_ expression: NSRegularExpression, _ key: String) -> Bool {
-        guard checkTimeLeft > .zero else { return false }
+        guard checkTimeLeft > .zero, options.sharedTime?.hasTime() ?? true else { return false }
         let start = ContinuousClock.now
+        defer { options.sharedTime?.spend(ContinuousClock.now - start) }
         var checker = SchemaValidator(document: document, direction: options.direction, location: .body, limit: 1)
         let matched = checker.matches(expression, key)
         if matched == nil { checkTimeLeft = .zero }
