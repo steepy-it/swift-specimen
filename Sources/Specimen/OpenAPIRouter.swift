@@ -56,20 +56,29 @@ public struct OpenAPIRouter: Sendable {
     /// without the query, as sent: percent-encoded.
     public func route(method: String, path: String) -> Result {
         let request = Self.split(path).map { $0.removingPercentEncoding ?? $0 }
-        let first = route(method: method, request: request, in: withBase)
-        if case .notFound = first { return route(method: method, request: request, in: bare) }
+        var spent = 0
+        let first = route(method: method, request: request, in: withBase, spent: &spent)
+        if case .notFound = first { return route(method: method, request: request, in: bare, spent: &spent) }
         return first
     }
 
     /// Backtracking over a long segment costs n² for two variables, n⁴ for four:
-    /// a request that needs more steps doesn't match.
+    /// a path that needs more steps doesn't match. Each path has its own budget,
+    /// so a costly one doesn't hide the paths after it.
     static let matchBudget = 100_000
+    /// All the paths of one request share this many steps. Past it, a path
+    /// still gets steps in line with the request's length: enough for one
+    /// variable in each segment, not for backtracking.
+    static let requestBudget = 400_000
 
-    private func route(method: String, request: [String], in candidates: [Candidate]) -> Result {
-        var budget = Self.matchBudget
+    private func route(method: String, request: [String], in candidates: [Candidate], spent: inout Int) -> Result {
+        let linear = request.reduce(8) { $0 + 2 * ($1.count + 2) }
         var best: (score: [Int], route: Route)?
         var allowed: [String] = []
         for candidate in candidates where candidate.segments.count == request.count {
+            let given = max(min(Self.matchBudget, Self.requestBudget - spent), linear)
+            var budget = given
+            defer { spent += given - max(budget, 0) }
             guard let (score, values) = Self.match(candidate.segments, request, budget: &budget) else { continue }
             let operation = operations[candidate.operation]
             guard operation.method == method else {

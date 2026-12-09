@@ -218,6 +218,27 @@ func schema(_ reference: String) -> OpenAPISchema {
         #expect(SampleBuilder<SeededGenerator>.civil(daysSince1970: 20_818) == (2026, 12, 31))
     }
 
+    /// `multipleOf: 1e300` gave `inf`, which isn't JSON; `1e400` reads as infinity and gave `nan`.
+    @Test func aStepTooBigOrTooSmallLeavesAFiniteNumber() throws {
+        let json = """
+        {"openapi": "3.1.0", "info": {"title": "T", "version": "1"}, "paths": {}, "components": {"schemas": {
+          "Huge": {"type": "number", "minimum": 5, "multipleOf": 1e300},
+          "Infinite": {"type": "number", "minimum": 5, "multipleOf": 1e400},
+          "Tiny": {"type": "number", "minimum": 5, "multipleOf": 1e-320}
+        }}}
+        """
+        let document = try OpenAPIDocument.read(Data(json.utf8))
+        var generator = SeededGenerator(seed: 5)
+        // The multiple itself when it's finite; otherwise the value stays.
+        #expect(document.sample(schema("#/components/schemas/Huge")) == .number("1e+300"))
+        #expect(document.sample(schema("#/components/schemas/Infinite")) == .number("5"))
+        #expect(document.sample(schema("#/components/schemas/Tiny")) == .number("5"))
+        for name in ["Huge", "Infinite", "Tiny"] {
+            let text = document.randomSample(schema("#/components/schemas/" + name), using: &generator).jsonText()
+            #expect((try? JSONReader.read(Data(text.utf8))) != nil, "\(name): \(text)")
+        }
+    }
+
     @Test func outsizedNumbersInAFileDontStopTheProcess() throws {
         let long = String(repeating: "a", count: 10_001)
         let json = """

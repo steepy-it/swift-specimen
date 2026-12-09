@@ -130,8 +130,8 @@ A mock server often reads a file from someone else's repository, and anything on
 - A check goes at most 20 schemas deep, one inside the other: about 10 levels of objects through `$ref`. What lies deeper passes. So a long chain of schemas, or a deep body, can't use up the stack of a Task's thread, even in a Debug build.
 - The patterns of one check share 100 ms of matching time; past it, the remaining values pass. So a `pattern` that backtracks for hours can't hold up a request.
 - Sample data stops following patterns after one that runs out of time: a hostile `pattern` costs a sample about 200 ms, and the remaining strings keep their usual value. A file with thousands of such samples can share one time among them all: `OpenAPISampleOptions(sharedTime: OpenAPISampleTime(.seconds(20)))`.
-- Matching a path against a template with several variables in one segment stops after a fixed number of steps.
-- Request bodies have no size limit here: cap them in your server. A JSON body takes up to about 30 times its size in memory while it is checked.
+- Matching a path against a template with several variables in one segment stops after a fixed number of steps. Each template has its own steps, so a costly one doesn't hide the paths after it, and the templates of one request share a larger number: past it, a template still gets enough steps for one variable in each segment.
+- Request bodies have no size limit here: cap them in your server. A JSON body takes up to about 30 times its size in memory while it is checked, and one with more than 5 million values is refused, as are JSON files.
 
 ## Not yet
 

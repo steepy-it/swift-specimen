@@ -98,6 +98,14 @@ import Testing
         #expect(check(OpenAPIRequest(headers: [.init("Content-Type", "text/csv")], body: Data("a;b".utf8)), plain) == [])
     }
 
+    /// A body with more values than the reader takes is refused before it's checked, not read whole.
+    @Test func aBodyWithTooManyValues() {
+        let body = "[" + Array(repeating: "0", count: JSONReader.maxValues).joined(separator: ",") + "]"
+        let lines = check(request(body: body))
+        #expect(lines.count == 1)
+        #expect(lines.first?.hasPrefix("body isn't valid JSON: more than \(JSONReader.maxValues) values (line 1, column ") == true)
+    }
+
     @Test func theLimit() {
         let many = Array(repeating: #"{"prodotto": 1, "quantita": "x"}"#, count: 100).joined(separator: ",")
         #expect(document.check(request(body: #"{"righe": ["# + many + "]}"), for: put).count == 50)

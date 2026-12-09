@@ -88,6 +88,29 @@ import Testing
         #expect(route.pathParameters["a"] == "a")
     }
 
+    /// The budget was shared by the whole request: a costly template used it up and a route after it answered 404.
+    @Test func aCostlyTemplateLeavesTheRoutesAfterIt() throws {
+        let json = #"{"openapi": "3.1.0", "info": {"title": "T", "version": "1"}, "paths": {"/x/{a}{b}{c}{d}z": {"get": {"responses": {}}}, "/x/{a}{b}{c}y": {"get": {"responses": {}}}, "/x/{rest}": {"get": {"responses": {}}}}}"#
+        let router = OpenAPIRouter(try OpenAPIDocument.read(Data(json.utf8)))
+        let start = ContinuousClock.now
+        guard case .found(let route) = router.route(method: "GET", path: "/x/" + String(repeating: "a", count: 400)) else { Issue.record("not found"); return }
+        #expect(ContinuousClock.now - start < .seconds(1))
+        #expect(route.operation.path == "/x/{rest}")
+    }
+
+    /// With a budget per path, many costly paths add up: the request has a budget of its own,
+    /// and past it a path still gets steps in line with the request's length, enough for one variable.
+    @Test func manyCostlyTemplatesShareOneBudget() throws {
+        let costly = (0..<30).map { #""/x/{a}{b}{c}{d}z\#($0)": {"get": {"responses": {}}}"# }.joined(separator: ", ")
+        let json = #"{"openapi": "3.1.0", "info": {"title": "T", "version": "1"}, "servers": [{"url": "/v1"}], "paths": {"# + costly + #", "/x/{name}.json": {"get": {"responses": {}}}}}"#
+        let router = OpenAPIRouter(try OpenAPIDocument.read(Data(json.utf8)))
+        let start = ContinuousClock.now
+        guard case .notFound = router.route(method: "GET", path: "/x/" + String(repeating: "a", count: 400)) else { Issue.record("found"); return }
+        #expect(ContinuousClock.now - start < .seconds(1))
+        guard case .found(let route) = router.route(method: "GET", path: "/x/" + String(repeating: "a", count: 400) + ".json") else { Issue.record("not found"); return }
+        #expect(route.pathParameters["name"] == String(repeating: "a", count: 400))
+    }
+
     /// 32 s per check in a Release build, from a 2 KB file.
     @Test func aQueryObjectThatContainsItself() throws {
         let properties = (0..<40).map { ##""p\##($0)": {"$ref": "#/components/schemas/Node"}"## }.joined(separator: ",")

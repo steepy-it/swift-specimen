@@ -72,6 +72,6 @@ let document = try OpenAPIDocument.read(contentsOf: url, options: options)
 - References load only local files inside `allowedFolder`. A `$ref` to `../../.ssh/id_ed25519`, or a symbolic link that leads out of the folder, is refused and becomes an issue.
 - Addresses on the network are never fetched, and neither is `externalValue`.
 - Past `maxFiles` files or `maxBytes` bytes, reading stops with ``OpenAPIError/Kind/tooLarge``.
-- More than 128 levels of nesting, or a YAML file whose anchors repeat into more than 5 million values, is refused. So is a YAML key that isn't text.
+- More than 128 levels of nesting, or more than 5 million values (in YAML, with anchors repeated), is refused. So is a YAML key that isn't text.
 
 A `pattern` in a schema is run as a regular expression when a request is checked. The patterns of one check share 100 ms of matching time, so one that backtracks for hours can't hold up a request: past that time, the remaining values pass.

@@ -207,6 +207,17 @@ func read(_ path: String) throws -> OpenAPIDocument {
         #expect(throws: Never.self) { try JSONReader.read(Data((String(repeating: "[", count: 100) + String(repeating: "]", count: 100)).utf8)) }
     }
 
+    /// The same cap as YAML: a mock body of 32 MB would otherwise build about 1 GB of values per call.
+    @Test func jsonReaderRefusesMoreValuesThanYAML() {
+        // The array counts as one value.
+        func array(_ count: Int) -> Data { Data(("[" + Array(repeating: "0", count: count).joined(separator: ",") + "]").utf8) }
+        // Results are checked by hand: printing millions of values would flood the test log.
+        #expect((try? JSONReader.read(array(JSONReader.maxValues - 1))) != nil)
+        var refusal: String?
+        do { _ = try JSONReader.read(array(JSONReader.maxValues)) } catch { refusal = error.message }
+        #expect(refusal == "more than \(JSONReader.maxValues) values")
+    }
+
     @Test func yamlReaderRefusesDeepNesting() {
         #expect(throws: YAMLReader.Failure.self) { try YAMLReader.read("x: " + String(repeating: "[", count: 200) + String(repeating: "]", count: 200)) }
         #expect(throws: Never.self) { try YAMLReader.read("x: " + String(repeating: "[", count: 100) + String(repeating: "]", count: 100)) }

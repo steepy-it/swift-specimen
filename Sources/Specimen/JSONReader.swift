@@ -9,9 +9,12 @@ struct JSONReader {
 
     /// Deeper nesting is refused, so a hostile file can't exhaust the stack.
     static let maxDepth = 128
+    /// Past this many values the text is refused, as in `YAMLReader`.
+    static let maxValues = YAMLReader.maxValues
 
     private let bytes: [UInt8]
     private var at = 0
+    private var count = 0
 
     static func read(_ data: Data) throws(Failure) -> OpenAPIValue {
         var reader = JSONReader(bytes: [UInt8](data))
@@ -34,6 +37,8 @@ struct JSONReader {
 
     private mutating func value(depth: Int) throws(Failure) -> OpenAPIValue {
         guard depth < Self.maxDepth else { throw fail("nesting deeper than \(Self.maxDepth) levels") }
+        count += 1
+        guard count <= Self.maxValues else { throw fail("more than \(Self.maxValues) values") }
         guard at < bytes.count else { throw fail("unexpected end of the file") }
         switch bytes[at] {
         case UInt8(ascii: "{"): return try object(depth: depth)

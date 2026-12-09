@@ -342,10 +342,15 @@ extension SampleBuilder {
         if let upper = bounds.upper, value > upper || (bounds.upperOpen && value >= upper) {
             value = bounds.upperOpen ? upper - min(1, (upper - (bounds.lower ?? upper - 2)) / 2) : upper
         }
+        // The tidy-up of decimals overflows past 1e298, and a step that is
+        // infinite or tiny gives `inf` or `nan`, which aren't JSON: then the
+        // multiple as it comes, or the value.
         if let step = shape.number("multipleOf"), step > 0 {
-            var multiple = ((value / step).rounded(.up) * step * 1e10).rounded() / 1e10
+            let raw = (value / step).rounded(.up) * step
+            let tidy = (raw * 1e10).rounded() / 1e10
+            var multiple = tidy.isFinite ? tidy : raw
             if let upper = bounds.upper, multiple > upper { multiple -= step }
-            value = multiple
+            if multiple.isFinite { value = multiple }
         }
         return Self.text(of: value)
     }
